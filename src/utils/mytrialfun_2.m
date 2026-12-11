@@ -15,7 +15,7 @@ num_trials = length(s4_ids);
 
 % Define the time window for clipping
 % Note: Using the original values for consistency. If you want different times, change the multipliers (0.2 and 1).
-PreTrig   = round(0.5 * hdr.Fs);
+PreTrig   = round(1.0 * hdr.Fs);
 PostTrig  = round(1.0 * hdr.Fs);
 begsample = EVsample(s4_ids) - PreTrig;
 endsample = EVsample(s4_ids) + PostTrig;
