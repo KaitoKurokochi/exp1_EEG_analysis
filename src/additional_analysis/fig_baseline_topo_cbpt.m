@@ -1,17 +1,24 @@
 % fig_baseline_topo_cbpt.m
 % Group-difference (experienced - novice) topomaps after dB baseline correction with
-% three baseline windows, with CBPT significant channels marked (*).
-% Rows: baseline window (-100 to 0, -200 to 0, -300 to 0 ms). Columns: 0-500 ms (11 points).
-% One figure per condition x band. Alpha -> main/, other bands -> supp/ (delta excluded).
+% three baseline windows (-100 to 0, -200 to 0, -300 to 0 ms), CBPT significant channels
+% marked (*). Same workflow as stat_freq_cbpt.m (individual vector PDFs -> Illustrator).
+%
+% Saves one PDF per condition x band x baseline x time (0-500 ms, 11 points) and one
+% colorbar PDF per band. Alpha -> main/, other bands -> supp/ (delta excluded).
+% Colour limits are common to the three baselines and both conditions within a band.
+% As in stat_freq_cbpt.m section 2, the limit is the maximum of |diff| over the individual
+% frequency points (the 5 points are NOT averaged before taking the maximum); the topomaps
+% themselves show the mean over the 5 frequency points (ft_topoplotTFR default).
 %
 % Same processing as stat_freq_cbpt_baseline.m (wavelet -> ft_freqbaseline (db)),
-% then trial average per group and subtraction (as stat_freq_cbpt.m, topomap section).
-% Colour limits are common to the three baselines and both conditions within a band.
+% then trial average per group and subtraction.
 %
 % Input : result/erp_group_cond_ep1000/                              (epochs)
 %         result/additional_analysis/stat_freq_cbpt_baseline/        (CBPT masks)
-% Cache : result/additional_analysis/baseline_group_diff/{cond}_{band}.mat  (variable: diff_bl)
-% Output: result/additional_analysis/fig_baseline_topo/{main,supp}/  (fig, png, tiff, svg)
+% Cache : result/additional_analysis/baseline_group_diff_5f/{cond}_{band}.mat  (variable: diff_bl,
+%         chan x 5 freq x time; the older baseline_group_diff/ holds frequency-averaged data)
+% Output: result/additional_analysis/fig_baseline_topo/{main,supp}/{cond}_individual/
+%           {band}_{bl100|bl200|bl300}_{ms}ms.pdf, colorbar_{band}.pdf
 
 clear;
 src_dir = fullfile(fileparts(mfilename('fullpath')), '..');
@@ -23,19 +30,26 @@ warning(w);
 data_dir  = fullfile(prj_dir, 'result', 'erp_group_cond_ep1000');
 add_dir   = fullfile(prj_dir, 'result', 'additional_analysis');
 stat_dir  = fullfile(add_dir, 'stat_freq_cbpt_baseline');
-cache_dir = fullfile(add_dir, 'baseline_group_diff');
+cache_dir = fullfile(add_dir, 'baseline_group_diff_5f');
 res_dir   = fullfile(add_dir, 'fig_baseline_topo');
 if ~exist(cache_dir, 'dir'), mkdir(cache_dir); end
 
-% ---- Style (defined once) ----
-font_size   = 18;
-fig_pos     = [2, 2, 34, 13];                 % cm
+% ---- Style (same values as stat_freq_cbpt.m section 3) ----
+topo_sz     = 400;                            % px
 topo_cmap   = 'jet';
 topo_layout = 'standard_waveguard64_1005_rotated.elc';
 hl_symbol   = '*';
-hl_size     = 6;
-cb_label    = 'Power difference (dB)';
-row_labels  = {'-100 to 0 ms', '-200 to 0 ms', '-300 to 0 ms'};
+hl_size     = 12;
+hl_width    = 1.0;
+cb_font_sz  = 18;
+cb_label    = '\DeltaPower (dB)';
+topo_cm_cb  = 2.96;
+cb_w_cm     = 0.40;
+tick_cm     = 1.00;
+label_w_cm  = 0.70;
+pad_l_cm    = 0.20;
+pad_r_cm    = 0.20;
+pad_v_cm    = 0.30;
 
 % ---- Bands: {[f_lo f_hi], name, output folder} (delta excluded) ----
 bands = { ...
@@ -51,9 +65,8 @@ bl_tags   = {'bl100', 'bl200', 'bl300'};
 n_bl      = numel(baselines);
 n_cond    = numel(conditions);
 
-for d = unique(bands(:, 3))'
-    if ~exist(fullfile(res_dir, d{1}), 'dir'), mkdir(fullfile(res_dir, d{1})); end
-end
+times   = 0:0.05:0.5;
+n_times = numel(times);
 
 %% 1. Group difference per baseline (cached)
 for fi = 1:n_bands
@@ -94,8 +107,7 @@ for fi = 1:n_bands
                 cfg_sel           = [];
                 cfg_sel.channel   = {'all', '-EOG'};
                 cfg_sel.latency   = [0 0.5];
-                cfg_sel.avgoverfreq = 'yes';
-                freq_bl = ft_selectdata(cfg_sel, freq_bl);
+                freq_bl = ft_selectdata(cfg_sel, freq_bl);   % keep the 5 frequency points
 
                 cfg_avg            = [];
                 cfg_avg.keeptrials = 'no';
@@ -123,85 +135,96 @@ for fi = 1:n_bands
     end
 end
 
-%% 3. Figures
-n_t = 11;
-margin_l = 0.07; margin_r = 0.10; margin_b = 0.03; margin_t = 0.10;
-cell_w = (1 - margin_l - margin_r) / n_t;
-cell_h = (1 - margin_b - margin_t) / n_bl;
-
 for fi = 1:n_bands
-    band_name = bands{fi, 2};
-    zlim_diff = [-zmax(fi), zmax(fi)];
+    fprintf('zlim %s: +/-%.4f\n', bands{fi, 2}, zmax(fi));
+end
 
-    for ci = 1:n_cond
-        cond = conditions{ci};
+%% 3. Individual topomap PDFs (vector) and colorbar PDFs
+% colorbar figure layout (as stat_freq_cbpt.m section 3)
+fig_cb_w     = pad_l_cm + cb_w_cm + tick_cm + label_w_cm + pad_r_cm;
+char_w_cm    = cb_font_sz * 0.60 / 28.3465;
+lbl_half_cm  = numel(cb_label) * char_w_cm / 2;
+eff_pad_v_cm = max(pad_v_cm, lbl_half_cm - topo_cm_cb / 2);
+fig_cb_h     = eff_pad_v_cm + topo_cm_cb / 2 + lbl_half_cm + pad_v_cm;
+cb_x  = pad_l_cm     / fig_cb_w;
+cb_wn = cb_w_cm      / fig_cb_w;
+cb_y  = eff_pad_v_cm / fig_cb_h;
+cb_hn = topo_cm_cb   / fig_cb_h;
+
+for ci = 1:n_cond
+    cond = conditions{ci};
+
+    for fi = 1:n_bands
+        band_name = bands{fi, 2};
+        out_dir   = fullfile(res_dir, bands{fi, 3}, [cond, '_individual']);
+        if ~exist(out_dir, 'dir'), mkdir(out_dir); end
+        zlim_diff = [-zmax(fi), zmax(fi)];
+
         s = load(fullfile(cache_dir, [cond, '_', band_name, '.mat']));
-
-        fig = figure('Visible', 'off', 'Units', 'centimeters', 'Position', fig_pos, 'Color', 'w');
-        colormap(fig, topo_cmap);
 
         for bi = 1:n_bl
             st = load(fullfile(stat_dir, bl_tags{bi}, [cond, '_', band_name, '.mat'])); % stat
-            for ti = 1:n_t
-                t = st.stat.time(ti);
-                mask_t = st.stat.mask(:, ti);
-                hl_chan = st.stat.label(mask_t);
 
-                ax = axes('Position', [margin_l + (ti-1)*cell_w, ...
-                    1 - margin_t - bi*cell_h, cell_w, cell_h]); %#ok<LAXES>
+            for ti = 1:n_times
+                t = times(ti);
+                [~, d_idx] = min(abs(s.diff_bl{bi}.time - t));
+                [~, t_idx] = min(abs(st.stat.time - t));
+                mask_t = st.stat.mask(:, t_idx);
+
+                cfg_sel         = [];
+                cfg_sel.latency = s.diff_bl{bi}.time(d_idx) * [1 1];
+                freq_diff       = ft_selectdata(cfg_sel, s.diff_bl{bi});
+
+                fig_tmp = figure('Visible', 'off', 'Units', 'pixels', ...
+                    'Position', [0 0 topo_sz topo_sz]);
                 cfg_t          = [];
-                cfg_t.parameter = 'powspctrm';
-                cfg_t.xlim     = [t t];
-                cfg_t.layout   = topo_layout;
-                cfg_t.zlim     = zlim_diff;
                 cfg_t.colorbar = 'no';
+                cfg_t.layout   = topo_layout;
+                cfg_t.colormap = topo_cmap;
+                cfg_t.zlim     = zlim_diff;
+                cfg_t.ylim     = 'maxmin';   % mean over the 5 frequency points (as stat_freq_cbpt.m)
                 cfg_t.comment  = 'no';
                 cfg_t.title    = ' ';
-                cfg_t.style    = 'straight';
                 if any(mask_t)
                     cfg_t.highlight        = 'on';
-                    cfg_t.highlightchannel = hl_chan;
+                    cfg_t.highlightchannel = find(mask_t);
                     cfg_t.highlightsymbol  = hl_symbol;
                     cfg_t.highlightcolor   = [0 0 0];
                     cfg_t.highlightsize    = hl_size;
                 else
                     cfg_t.highlight = 'off';
                 end
-                ft_topoplotTFR(cfg_t, s.diff_bl{bi});
+                ft_topoplotTFR(cfg_t, freq_diff);
+                if any(mask_t)
+                    set(findobj(gca, 'Type', 'line', 'Marker', hl_symbol), 'LineWidth', hl_width);
+                end
 
-                if bi == 1
-                    text(ax, 0, 0.62, sprintf('%d', round(t * 1000)), 'Units', 'normalized', ...
-                        'HorizontalAlignment', 'center', 'VerticalAlignment', 'bottom', ...
-                        'FontSize', font_size);
-                end
-                if ti == 1
-                    text(ax, -0.15, 0.5, row_labels{bi}, 'Units', 'normalized', ...
-                        'HorizontalAlignment', 'center', 'VerticalAlignment', 'bottom', ...
-                        'Rotation', 90, 'FontSize', font_size);
-                end
+                fname_pdf = fullfile(out_dir, ...
+                    sprintf('%s_%s_%03dms.pdf', band_name, bl_tags{bi}, round(t * 1000)));
+                exportgraphics(fig_tmp, fname_pdf, 'ContentType', 'vector');
+                close(fig_tmp);
             end
         end
+        fprintf('  [%s] %s: topo PDFs saved\n', cond, band_name);
 
-        % shared colorbar and time axis label
-        cb_ax = axes('Position', [1 - margin_r + 0.02, 0.25, 0.01, 0.5], 'Visible', 'off'); %#ok<LAXES>
-        colormap(cb_ax, topo_cmap);
-        set(cb_ax, 'CLim', zlim_diff);
-        cb = colorbar(cb_ax, 'Location', 'eastoutside');
-        cb.Position       = [1 - margin_r + 0.02, 0.25, 0.012, 0.5];
-        cb.FontSize       = font_size;
-        cb.Label.String   = cb_label;
-        cb.Label.FontSize = font_size;
-        annotation(fig, 'textbox', [margin_l, 1 - margin_t + 0.045, 1 - margin_l - margin_r, 0.05], ...
-            'String', 'Time (ms)', 'EdgeColor', 'none', 'HorizontalAlignment', 'center', ...
-            'FontSize', font_size);
-
-        out_base = fullfile(res_dir, bands{fi, 3}, sprintf('baseline_topo_%s_%s', cond, band_name));
-        savefig(fig, [out_base, '.fig']);
-        exportgraphics(fig, [out_base, '.png'],  'Resolution', 500);
-        exportgraphics(fig, [out_base, '.tiff'], 'Resolution', 500);
-        saveas(fig, [out_base, '.svg']);
-        close(fig);
-        fprintf('saved: %s\n', out_base);
+        % colorbar PDF (same for both conditions, overwritten)
+        fig_cb = figure('Visible', 'off', 'Units', 'centimeters', ...
+                        'Position', [0, 0, fig_cb_w, fig_cb_h]);
+        ax_tmp = axes('Position', [cb_x - 0.001, cb_y, cb_wn, cb_hn], 'Visible', 'off'); %#ok<LAXES>
+        colormap(ax_tmp, jet(256));
+        set(ax_tmp, 'CLim', zlim_diff, 'CLimMode', 'manual');
+        cb2                = colorbar(ax_tmp, 'Location', 'eastoutside');
+        cb2.Position       = [cb_x, cb_y, cb_wn, cb_hn];
+        cb2.FontSize       = cb_font_sz;
+        cb2.Ticks          = [zlim_diff(1), 0, zlim_diff(2)];
+        cb2.TickLabels     = {sprintf('%.1f', zlim_diff(1)), '0', sprintf('%.1f', zlim_diff(2))};
+        cb2.Label.String   = cb_label;
+        cb2.Label.FontSize = cb_font_sz;
+        cb2.Label.Rotation = 270;
+        drawnow;
+        exportgraphics(fig_cb, fullfile(out_dir, sprintf('colorbar_%s.pdf', band_name)), ...
+            'ContentType', 'vector');
+        close(fig_cb);
     end
 end
 disp('All done.');
