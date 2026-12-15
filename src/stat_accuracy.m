@@ -95,8 +95,42 @@ end
 within_struct = table({'Go'; 'NoGo'}, 'VariableNames', {'Condition'});
 rm = fitrm(stat.tbl, 'go_accuracy-nogo_accuracy ~ group', 'WithinDesign', within_struct);
 stat.ranovatbl = ranova(rm, 'WithinModel', 'Condition');
-% multi compare
-stat.mc = multcompare(rm, 'group', 'By', 'Condition', 'ComparisonType', 'bonferroni');
+% post hoc group comparison within each condition (uncorrected)
+% NOTE: 'By' makes each condition its own family (one comparison), so the
+% built-in 'bonferroni' multiplies by 1 and leaves p uncorrected.
+% The correction across Go and NoGo (m = 2) is applied manually below.
+stat.mc = multcompare(rm, 'group', 'By', 'Condition', 'ComparisonType', 'lsd');
+
+% correct across conditions (family = Go and NoGo, m = 2)
+mc_rows = stat.mc(stat.mc.group_1 == 'exp', :); % one row per condition (exp - nov)
+p_raw = mc_rows.pValue;
+m_tests = numel(p_raw);
+
+% Bonferroni
+p_bonf = min(1, p_raw * m_tests);
+
+% Holm
+[p_sorted, ord] = sort(p_raw);
+p_holm_sorted = min(1, cummax(p_sorted .* (m_tests - (1:m_tests)' + 1)));
+p_holm = zeros(m_tests, 1);
+p_holm(ord) = p_holm_sorted;
+
+% Welch t-test (robustness to unequal variances, uncorrected and Bonferroni)
+is_exp = stat.tbl.group == 'exp';
+vars = {'go_accuracy', 'nogo_accuracy'};
+p_welch = zeros(m_tests, 1);
+for ci = 1:m_tests
+    [~, p_welch(ci)] = ttest2(stat.tbl.(vars{ci})(is_exp), stat.tbl.(vars{ci})(~is_exp), 'Vartype', 'unequal');
+end
+p_welch_bonf = min(1, p_welch * m_tests);
+
+stat.mc_corrected = table(mc_rows.Condition, mc_rows.Difference, mc_rows.StdErr, ...
+    p_raw, p_bonf, p_holm, p_welch, p_welch_bonf, ...
+    'VariableNames', {'Condition', 'Difference', 'StdErr', 'p_uncorrected', ...
+    'p_bonferroni', 'p_holm', 'p_welch_uncorrected', 'p_welch_bonferroni'});
+fprintf('\n--- post hoc (exp - nov), family = Go and NoGo ---\n');
+disp(stat.mc_corrected);
+writetable(stat.mc_corrected, fullfile(res_dir, 'multcompare_corrected.csv'));
 
 % -------------------------------------------------------------------------
 % partial eta-squared  (SumSq_effect / (SumSq_effect + SumSq_error))

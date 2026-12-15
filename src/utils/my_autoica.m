@@ -1,11 +1,12 @@
-function [cleaned_data, ica_result] = my_autoica(data, id)
-%MY_AUTOICA 
+function [cleaned_data, ica_result, artifact_ICs] = my_autoica(data, id)
+%MY_AUTOICA
 % auto ICA and remove artifacts
-% input: 
+% input:
 %   data: EEG data (fieldtrip format with .trial, .time, .label, single-trial base)
-%       
-% output: 
+%
+% output:
 %   cleaned_data: data after cleaned (fieldtrip format)
+%   artifact_ICs: indices of the removed components
     
     % init eeglab
     [ALLEEG, EEG, CURRENTSET, ALLCOM] = eeglab('nogui');
