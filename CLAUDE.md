@@ -11,15 +11,15 @@ MATLAB-based EEG analysis pipeline for a response inhibition (Go/No-Go) task com
 1. Install **MATLAB R2024b** and clone **FieldTrip** from GitHub (Nov 2025 version).
 2. Follow FieldTrip path setup: https://www.fieldtriptoolbox.org/faq/matlab/installation/
 3. If EEGLAB is installed, remove it from the MATLAB path to avoid conflicts (EEGLAB is invoked programmatically by `my_autoica.m` only when needed).
-4. Create `src/config.m` (gitignored — each developer maintains their own copy):
+4. Create `src/main/config.m` (gitignored — each developer maintains their own copy):
    ```matlab
    prj_dir = 'C:\path\to\EEG_analysis_exp1';
-   addpath("utils\");
+   addpath(fullfile(prj_dir, 'src', 'main', 'utils'));
    main_channels = {'Cz', 'Fz', 'Pz'};
    groups = {'nov', 'exp'};
    conditions = {'go', 'nogo'};
    ```
-5. Run scripts from `src/` in MATLAB; each script begins with `config` to load shared variables.
+5. Run scripts from `src/main/` in MATLAB; each script begins with `config` to load shared variables.
 
 ## Analysis Pipeline
 
@@ -53,9 +53,9 @@ All stat scripts use **cluster-based permutation tests (CBPT)** via FieldTrip:
 - `stat_accuracy.m`: 2-way ANOVA (Group × Condition)
 - `stat_rt.m`: Independent t-test on Go-trial response times
 
-Neighbor definitions for spatial clustering are pre-computed in `src/utils/neighbours.mat`. Channel layout is `easycapM11.mat`.
+Neighbor definitions for spatial clustering are pre-computed in `src/main/utils/neighbours.mat`. Channel layout is `easycapM11.mat`.
 
-## Key Utility Functions (`src/utils/`)
+## Key Utility Functions (`src/main/utils/`)
 
 - `my_autoica.m`: Bridges FieldTrip ↔ EEGLAB for ICA; handles adaptive artifact thresholds
 - `mytrialfun.m` / `mytrialfun_2.m`: Custom FieldTrip trial functions (participant-version-specific)
@@ -82,4 +82,4 @@ Files follow the naming convention `{group}_{condition}.mat` (e.g., `exp_go.mat`
 
 ## Archive
 
-`src/archive/` contains older or experimental scripts (response-locked analysis, earlier stat approaches). These are not part of the main pipeline and should not be modified without understanding the current alternatives.
+`src/main/supplemental/` contains older or experimental scripts (response-locked analysis, earlier stat approaches). These are not part of the main pipeline and should not be modified without understanding the current alternatives.

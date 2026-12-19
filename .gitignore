@@ -1,5 +1,5 @@
 *.asv
-/src/config.m
+/src/main/config.m
 
 /rawdata/*
 !/rawdata/.gitkeep
