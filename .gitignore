@@ -1,10 +1,10 @@
 *.asv
-/src/main/config.m
+/src/config.m
 
 /rawdata/*
 !/rawdata/.gitkeep
 /result/*
-!/results/.gitkeep
+!/result/.gitkeep
 
 
 .DS_Store
