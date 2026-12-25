@@ -1,40 +1,31 @@
-% tfr_cbpt: cluster-based permutation test of alpha power (dB) between groups (Experienced vs Novice) for each condition
-% the unit of observation is the participant average power (12 Experienced vs 12 Novice),
-% and the group labels of the participants are permuted
-% read data as below
-% - result/reanalysis/3_tfr_participant/{variant}/{group}_{condition}.mat: participant average power in dB (tfr_participant_avg.m)
-% - src/utils/neighbours.mat: neighbouring channels
-% processing
-% - the 5 frequency points of the alpha band (actually 6.99 to 12.97 Hz) are averaged, 0 to 500 ms
-% saves as below
-% - result/reanalysis/4_tfr_cbpt/{variant}/{condition}.mat
-%   stat: ft_freqstatistics output (group 1 = Experienced, group 2 = Novice; positive t = Experienced > Novice)
-% figure (second section; read the saved stat and the participant average power)
-% - result/reanalysis/4_tfr_cbpt/{variant}/figure/alpha_{condition}.{fig,png,tiff,svg}
-%   3 rows (Experienced, Novice, Experienced - Novice) x 11 time points (0 to 500 ms) of the alpha power topographies,
-%   asterisks in the difference row: electrodes in significant clusters (p < 0.025); same layout as the paper (Go and No-Go in separate files)
-% clusters (third section; read the saved stat)
-% - result/reanalysis/4_tfr_cbpt/{variant}/tfr_cbpt_clusters.csv: all clusters found (significant or not), no exclusion criteria applied
+% tfr2_cbpt: cluster-based permutation test of alpha power (dB) between groups (experienced vs novice) per trial type
+% Unit of observation: participant average power (12 vs 12); group labels are permuted.
+% The 5 frequency points of the alpha band are averaged; 0 to 500 ms.
+% read : result/analysis/{prepro_root}/tfr1/{variant}/{group}_{condition}.mat (tfr1_participant_avg)
+%        src/utils/neighbours.mat (restricted to the channels of the data)
+% save : result/analysis/{prepro_root}/tfr2_cbpt/{variant}/{condition}.mat
+%          stat (ft_freqstatistics; group 1 = experienced, positive t = experienced > novice)
+%        result/analysis/{prepro_root}/tfr2_cbpt/{variant}/figure/alpha_{condition}.{fig,png,tiff,svg}
+%          3 rows (experienced, novice, difference) x 11 time points (0 to 500 ms); asterisks: cluster channels
+%        result/analysis/{prepro_root}/tfr2_cbpt/{variant}/tfr_cbpt_clusters.csv (all clusters, no exclusion)
 
-%% config
-src_dir = fullfile(fileparts(mfilename('fullpath')), '..');
-w = warning('off', 'MATLAB:mpath:nameNonexistentOrNotADirectory');
+clear;
+src_dir = fullfile(fileparts(mfilename('fullpath')), '..'); % src/
 addpath(src_dir);
 config;
-warning(w);
 
-variant = 'alpha_avg_db'; % folder of the participant averages made by tfr_participant_avg.m
-data_dir = fullfile(prj_dir, 'result', 'reanalysis', '3_tfr_participant', variant);
-res_dir = fullfile(prj_dir, 'result', 'reanalysis', '4_tfr_cbpt', variant);
+%% parameters
+prepro_root     = 'preprocessing'; % 'preprocessing' (main, 63 ch) or 'preprocessing_64ch' (with EOG)
+variant         = 'f30_avg_db';    % tfr1 folder
+band_alpha      = [7, 13];         % Hz, alpha band (5 frequency points)
+n_randomization = 10000;
+
+data_dir = fullfile(prj_dir, 'result', 'analysis', prepro_root, 'tfr1', variant);
+res_dir  = fullfile(prj_dir, 'result', 'analysis', prepro_root, 'tfr2_cbpt', variant);
 if ~exist(res_dir, 'dir')
     mkdir(res_dir);
 end
-
-band_alpha = [6.9, 13.1]; % Hz, includes the 5 frequency points of the alpha band (6.99 to 12.97 Hz)
-n_randomization = 10000;
-
-% neighbours
-load(fullfile(src_dir, 'utils', 'neighbours.mat')); % include neighbours
+load(fullfile(src_dir, 'utils', 'neighbours.mat'), 'neighbours');
 
 %% cluster-based permutation test
 for ci = 1:length(conditions)
@@ -45,6 +36,7 @@ for ci = 1:length(conditions)
     freq_nov = loaded_nov.freq;
     n_exp = length(freq_exp);
     n_nov = length(freq_nov);
+    nb    = restrict_neighbours(neighbours, freq_exp{1}.label);
 
     % statistics (the participant averages are the observations)
     cfg_stat = [];
@@ -63,7 +55,7 @@ for ci = 1:length(conditions)
     cfg_stat.tail             = 0; % two-sided test
     cfg_stat.alpha            = 0.025; % for two-sided test
     cfg_stat.numrandomization = n_randomization;
-    cfg_stat.neighbours       = neighbours;
+    cfg_stat.neighbours       = nb;
     cfg_stat.computeprob      = 'yes';
     % design: group label of each participant (1 = Experienced, 2 = Novice)
     cfg_stat.design = [ones(1, n_exp), 2 * ones(1, n_nov)];

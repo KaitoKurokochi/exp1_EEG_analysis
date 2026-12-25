@@ -1,35 +1,29 @@
-% erp_cbpt: cluster-based permutation test of ERP between groups (Experienced vs Novice) for each condition
-% the unit of observation is the participant average ERP (12 Experienced vs 12 Novice),
-% and the group labels of the participants are permuted
-% read data as below
-% - result/reanalysis/1_erp_participant/{group}_{condition}.mat: participant average ERP (erp_participant_avg.m)
-% - src/utils/neighbours.mat: neighbouring channels
-% saves as below
-% - result/reanalysis/2_erp_cbpt/{condition}.mat
-%   stat: ft_timelockstatistics output (group 1 = Experienced, group 2 = Novice; positive t = Experienced > Novice)
-% clusters (second section; read the saved stat and the participant average ERP)
-% - result/reanalysis/2_erp_cbpt/erp_cbpt_clusters.csv: all clusters found (significant or not), no exclusion criteria applied
-% - result/reanalysis/2_erp_cbpt/cluster_fig/cluster_{condition}_{pos|neg}_{i}.{fig,png,tiff,svg}:
-%   left: group mean ERP averaged over the cluster channels, cluster time window in gray; right: cluster channels (red circles)
-%   (significant clusters only)
+% erp2_cbpt: cluster-based permutation test of ERP between groups (experienced vs novice) per trial type
+% Unit of observation: participant average ERP (12 vs 12); group labels are permuted.
+% read : result/analysis/{prepro_root}/erp1/{variant}/{group}_{condition}.mat (erp1_participant_avg)
+%        src/utils/neighbours.mat (restricted to the channels of the data)
+% save : result/analysis/{prepro_root}/erp2_cbpt/{variant}/{condition}.mat
+%          stat (ft_timelockstatistics; group 1 = experienced, positive t = experienced > novice)
+%        result/analysis/{prepro_root}/erp2_cbpt/{variant}/erp_cbpt_clusters.csv (all clusters, no exclusion)
+%        result/analysis/{prepro_root}/erp2_cbpt/{variant}/cluster_fig/cluster_{condition}_{pos|neg}_{i}.{fig,png,tiff,svg}
+%          left: group mean ERP over the cluster channels (cluster time in gray); right: cluster channels
 
-%% config
-src_dir = fullfile(fileparts(mfilename('fullpath')), '..');
-w = warning('off', 'MATLAB:mpath:nameNonexistentOrNotADirectory');
+clear;
+src_dir = fullfile(fileparts(mfilename('fullpath')), '..'); % src/
 addpath(src_dir);
 config;
-warning(w);
 
-data_dir = fullfile(prj_dir, 'result', 'reanalysis', '1_erp_participant');
-res_dir = fullfile(prj_dir, 'result', 'reanalysis', '2_erp_cbpt');
+%% parameters
+prepro_root     = 'preprocessing'; % 'preprocessing' (main, 63 ch) or 'preprocessing_64ch' (with EOG)
+variant         = 'base100';       % erp1 folder (baseline)
+n_randomization = 10000;
+
+data_dir = fullfile(prj_dir, 'result', 'analysis', prepro_root, 'erp1', variant);
+res_dir  = fullfile(prj_dir, 'result', 'analysis', prepro_root, 'erp2_cbpt', variant);
 if ~exist(res_dir, 'dir')
     mkdir(res_dir);
 end
-
-n_randomization = 10000;
-
-% neighbours
-load(fullfile(src_dir, 'utils', 'neighbours.mat')); % include neighbours
+load(fullfile(src_dir, 'utils', 'neighbours.mat'), 'neighbours');
 
 %% cluster-based permutation test
 for ci = 1:length(conditions)
@@ -40,6 +34,7 @@ for ci = 1:length(conditions)
     erp_nov = loaded_nov.erp;
     n_exp = length(erp_exp);
     n_nov = length(erp_nov);
+    nb    = restrict_neighbours(neighbours, erp_exp{1}.label);
 
     % statistics (the participant averages are the observations)
     cfg_stat = [];
@@ -55,7 +50,7 @@ for ci = 1:length(conditions)
     cfg_stat.tail             = 0; % two-sided test
     cfg_stat.alpha            = 0.025; % for two-sided test
     cfg_stat.numrandomization = n_randomization;
-    cfg_stat.neighbours       = neighbours;
+    cfg_stat.neighbours       = nb;
     cfg_stat.computeprob      = 'yes';
     % design: group label of each participant (1 = Experienced, 2 = Novice)
     cfg_stat.design = [ones(1, n_exp), 2 * ones(1, n_nov)];

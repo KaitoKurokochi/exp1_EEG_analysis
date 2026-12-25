@@ -5,11 +5,11 @@
 % channels together (global). The probability is computed over all trials of the participant.
 % An absolute peak-to-peak limit can be added (amp_thresh; Inf = off). Metrics are computed on a copy
 % demeaned within judge_win; the saved data are not changed. Behavioural exclusions are not applied here
-% (trial_table already holds correct, pressed, early_press, rt).
-% read : result/preprocessing/prepro6/{pname}.mat (data, trial_table)
-% save : result/preprocessing/prepro7/{pname}.mat (data: kept trials; trial_table: kept trials)
-%        result/preprocessing/prepro7/{pname}_reject.mat (reject: all trials with metrics and flags)
-%        result/preprocessing/prepro7/reject_summary.csv (one row per participant)
+% (responses are added after this step).
+% read : result/{prepro_root}/prepro6/{pname}.mat (data)
+% save : result/{prepro_root}/prepro7/{pname}.mat (data: kept trials)
+%        result/{prepro_root}/prepro7/{pname}_reject.mat (reject: all trials with metrics and flags)
+%        result/{prepro_root}/prepro7/reject_summary.csv (one row per participant)
 
 clear;
 src_dir = fullfile(fileparts(mfilename('fullpath')), '..'); % src/
@@ -17,13 +17,14 @@ addpath(src_dir);
 config;
 
 %% parameters
-judge_win  = [-0.5, 1.0];   % judgement window relative to release (s)
+prepro_root  = 'preprocessing';                % 'preprocessing' (main, 63 ch) or 'preprocessing_64ch' (with EOG)
+judge_win  = [-0.2, 0.6];   % judgement window relative to release (s)
 jp_thresh  = 5;             % joint-probability threshold, local and global (SD); Muraskin et al. (2015)
 jp_norm    = 1;             % jointprob normalisation (1 = z-score of the log-probability, as pop_jointprob)
 amp_thresh = Inf;           % absolute peak-to-peak limit at any channel (uV); Inf = off
 
-data_dir = fullfile(prj_dir, 'result', 'preprocessing', 'prepro6');
-res_dir  = fullfile(prj_dir, 'result', 'preprocessing', 'prepro7');
+data_dir = fullfile(prj_dir, 'result', prepro_root, 'prepro6');
+res_dir  = fullfile(prj_dir, 'result', prepro_root, 'prepro7');
 if ~exist(res_dir, 'dir')
     mkdir(res_dir);
 end
@@ -41,7 +42,7 @@ for g = 1:length(groups)
             continue;
         end
         disp(['--- ', pname, ' ---']);
-        load(in_path, 'data', 'trial_table');
+        load(in_path, 'data');
 
         cfg_sel         = [];
         cfg_sel.latency = judge_win;
@@ -59,7 +60,7 @@ for g = 1:length(groups)
         p2p = squeeze(max(max(dat, [], 2) - min(dat, [], 2), [], 1)); % max over channels (uV)
         [~, ch_max] = max(squeeze(max(dat, [], 2) - min(dat, [], 2)), [], 1);
 
-        reject             = trial_table(:, {'participant', 'group', 'block', 'trial'});
+        reject             = data.trialinfo(:, {'block', 'trial'});
         reject.jp_global   = jp_glob(:);
         reject.jp_local_max = max(jp_loc, [], 1)';
         reject.jp_local_ch = arrayfun(@(t) strjoin(data.label(rej_loc(:, t) == 1)', ' '), ...
@@ -77,16 +78,15 @@ for g = 1:length(groups)
         keep = find(~reject.rejected);
         cfg_keep        = [];
         cfg_keep.trials = keep;
-        data        = ft_selectdata(cfg_keep, data);
-        trial_table = trial_table(keep, :);
-        save(fullfile(res_dir, [pname, '.mat']), 'data', 'trial_table', '-v7.3');
+        data = ft_selectdata(cfg_keep, data);
+        save(fullfile(res_dir, [pname, '.mat']), 'data', '-v7.3');
 
         summary = [summary; table(string(pname), string(groups{g}), height(reject), ...
                                   sum(reject.rejected), mean(reject.rejected) * 100, ...
                                   sum(reject.rej_global), sum(reject.rej_local), sum(reject.rej_amp), ...
                                   'VariableNames', {'participant', 'group', 'n_trial', 'n_rejected', ...
                                   'pct_rejected', 'n_global', 'n_local', 'n_amp'})]; %#ok<AGROW>
-        clear data trial_table reject dat jp_loc rej_loc jp_glob rej_glob;
+        clear data reject dat jp_loc rej_loc jp_glob rej_glob;
     end
 end
 writetable(summary, fullfile(res_dir, 'reject_summary.csv'));

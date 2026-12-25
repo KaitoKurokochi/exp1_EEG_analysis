@@ -1,100 +1,68 @@
-% tfr_participant_avg: time-frequency power (dB) of each participant and condition (correct trials only), alpha band
-% the cluster-based permutation test of the time-frequency power uses these participant averages
-% (one dB map per participant and condition) as the unit of observation
-% read data as below
-% - result/reanalysis/0_after_ica/data_ica/{pname}-{i}.mat: epoched data (-1 to 1 s) after ICA, 5 blocks per participant
-% processing (main analysis)
-% 1. select correct trials of the condition in each block (Go = 1, 4; No-Go = 2, 3) and append the 5 blocks
-% 2. Morlet wavelet power averaged over the trials of the participant (ft_freqanalysis, keeptrials = 'no')
-% 3. decibel baseline normalization of the averaged power (ft_freqbaseline, 'db')
-%    (average first, then dB: Cohen, 2014, Chapter 18; the baseline is the average power of the trials)
-% (the 5 frequency points are averaged in the statistics, as in the original analysis)
-% saves as below
-% - result/reanalysis/3_tfr_participant/{variant}/{group}_{condition}.mat
-%   freq: 1 x n_participants cell, ft_freqbaseline output (powspctrm: chan x freq x time, dB) of each participant
-%   n_trials: 1 x n_participants, number of trials averaged
-%   pnames: 1 x n_participants cell, participant names
-%   tfr_params: parameters of the analysis (foi, width, toi, baseline, db order)
-% check (second section)
-% - alpha (7-13 Hz) topographies of each participant x condition, all time points from -500 to 500 ms
-% - result/reanalysis/3_tfr_participant/{variant}/tfr_check/{pname}/{condition}.png
-%   (3 rows x 7 columns, left to right and top to bottom; color limits: symmetric, the maximum absolute value in the figure)
+% tfr1_participant_avg: power (dB, 2-90 Hz) of each participant and trial type (correct trials only)
+% Morlet wavelet power averaged over the trials of the participant, then dB baseline normalization of the
+% average (average first, then dB: Cohen, 2014, Chapter 18). The alpha CBPT (tfr2_cbpt) uses these maps.
+% read : result/{prepro_root}/prepro7/{pname}.mat (data: kept trials, trialinfo table)
+% save : result/analysis/{prepro_root}/tfr1/{variant}/{group}_{condition}.mat
+%          freq (1 x n_participants cell, chan x freq x time, dB), n_trials, pnames, tfr_params
+% check (second section): result/analysis/{prepro_root}/tfr1/{variant}/tfr_check/{pname}/{condition}.png
+%   alpha (7-13 Hz) topographies, -500 to 500 ms (3 rows x 7 columns; symmetric color limits)
 
-%% config
-src_dir = fullfile(fileparts(mfilename('fullpath')), '..');
-w = warning('off', 'MATLAB:mpath:nameNonexistentOrNotADirectory');
+clear;
+src_dir = fullfile(fileparts(mfilename('fullpath')), '..'); % src/
 addpath(src_dir);
 config;
-warning(w);
 
-variant = 'alpha_avg_db'; % alpha band, dB of the trial-averaged power, baseline -100 to 0 ms (nominal)
-data_dir = fullfile(prj_dir, 'result', 'reanalysis', '0_after_ica', 'data_ica');
-res_dir = fullfile(prj_dir, 'result', 'reanalysis', '3_tfr_participant', variant);
+%% parameters
+prepro_root = 'preprocessing'; % 'preprocessing' (main, 63 ch) or 'preprocessing_64ch' (with EOG)
+variant     = 'f30_avg_db';    % folder name of this setting
+n_participants = 12;
+
+tfr_params.prepro_root  = prepro_root;
+tfr_params.foi          = logspace(log10(2), log10(90), 30); % Hz, 30 log-spaced points
+tfr_params.width        = logspace(log10(3), log10(30), 30); % cycles, one per foi
+tfr_params.toi          = -1.0:0.05:1.5; % s, 50 ms steps (exact samples at 500 Hz)
+tfr_params.baseline     = [-0.1, 0.0];   % s
+tfr_params.baselinetype = 'db';          % dB of the trial-averaged power
+
+data_dir = fullfile(prj_dir, 'result', prepro_root, 'prepro7');
+res_dir  = fullfile(prj_dir, 'result', 'analysis', prepro_root, 'tfr1', variant);
 if ~exist(res_dir, 'dir')
     mkdir(res_dir);
 end
 
-n_participants = 12;
-n_blocks = 5;
-
-% trialinfo(:, 1) of the correct trials (positive = correct, negative = incorrect, NaN = no signal)
-correct_codes.go = [1, 4];
-correct_codes.nogo = [2, 3];
-
-% time-frequency parameters (same as erp_to_freq_alpha.m)
-tfr_params.foi = logspace(log10(7), log10(13), 5); % 5 log-spaced points in the alpha band
-tfr_params.width = 3 * (tfr_params.foi / 3) .^ (log(12/3) / log(40/3)); % Minami & Amano (2017): width(f) = 3*(f/3)^0.535
-tfr_params.toi_step = 0.05; % s, 50 ms steps over the whole epoch (same as erp_to_freq_alpha.m)
-tfr_params.baseline = [-0.11, 0.0]; % s, nominal -100 to 0 ms; the time point at -0.1016 s (50 ms grid rounded to 256 Hz samples) is included
-tfr_params.baselinetype = 'db'; % applied to the trial-averaged power of the participant (average first, then dB)
-
-%% time-frequency power of each participant and condition
+%% time-frequency power of each participant and trial type
 for i = 1:length(groups)
-    for ci = 1:length(conditions)
-        freq = cell(1, n_participants);
-        n_trials = zeros(1, n_participants);
-        pnames = cell(1, n_participants);
+    freq_all = cell(length(conditions), n_participants);
+    n_all    = zeros(length(conditions), n_participants);
+    pnames   = cell(1, n_participants);
+    for j = 1:n_participants
+        pnames{j} = [groups{i}, num2str(j)];
+        load(fullfile(data_dir, [pnames{j}, '.mat']), 'data');
+        ti = data.trialinfo;
 
-        for j = 1:n_participants
-            pnames{j} = [groups{i}, num2str(j)];
-            block_data = cell(1, n_blocks);
-
-            for k = 1:n_blocks
-                loaded = load(fullfile(data_dir, [pnames{j}, '-', num2str(k), '.mat']), 'data'); % include data
-                data = loaded.data;
-
-                % select correct trials of the condition
-                is_correct = ismember(data.trialinfo(:, 1), correct_codes.(conditions{ci}));
-                cfg_sel = [];
-                cfg_sel.trials = find(is_correct);
-                block_data{k} = ft_selectdata(cfg_sel, data);
-            end
-
-            % append the 5 blocks
-            cfg_app = [];
-            data_all = ft_appenddata(cfg_app, block_data{:});
-            n_trials(j) = length(data_all.trial);
-            fsample = 1 / mean(diff(data_all.time{1}));
-
-            % wavelet power averaged over the trials of the participant
-            cfg_freq = [];
+        for ci = 1:length(conditions)
+            cfg_freq            = [];
+            cfg_freq.trials     = find(ti.go == strcmp(conditions{ci}, 'go') & ti.correct);
             cfg_freq.method     = 'wavelet';
             cfg_freq.output     = 'pow';
             cfg_freq.keeptrials = 'no';
             cfg_freq.foi        = tfr_params.foi;
             cfg_freq.width      = tfr_params.width;
-            cfg_freq.toi        = round((data_all.time{1}(1) : tfr_params.toi_step : data_all.time{1}(end)) * fsample) / fsample;
-            freq_avg = ft_freqanalysis(cfg_freq, data_all);
+            cfg_freq.toi        = tfr_params.toi;
+            freq_avg = ft_freqanalysis(cfg_freq, data);
 
-            % decibel baseline normalization of the averaged power
-            cfg_base = [];
+            cfg_base              = [];
             cfg_base.baseline     = tfr_params.baseline;
             cfg_base.baselinetype = tfr_params.baselinetype;
-            freq{j} = ft_freqbaseline(cfg_base, freq_avg);
-
-            fprintf('%s %s: %d trials\n', pnames{j}, conditions{ci}, n_trials(j));
+            freq_all{ci, j} = ft_freqbaseline(cfg_base, freq_avg);
+            n_all(ci, j)    = numel(cfg_freq.trials);
+            fprintf('%s %s: %d trials\n', pnames{j}, conditions{ci}, n_all(ci, j));
         end
-
+        clear data freq_avg;
+    end
+    for ci = 1:length(conditions)
+        freq     = freq_all(ci, :);
+        n_trials = n_all(ci, :);
         save(fullfile(res_dir, [groups{i}, '_', conditions{ci}, '.mat']), 'freq', 'n_trials', 'pnames', 'tfr_params', '-v7.3');
     end
 end
@@ -108,7 +76,7 @@ font_size = 18; % pt
 fig_size = [34, 13]; % cm
 fig_resolution = 150; % dpi
 cond_names = {'Go', 'No-Go'}; % same order as conditions
-band_alpha = [6.9, 13.1]; % Hz, includes the 5 frequency points of the alpha band (7 to 13 Hz)
+band_alpha = [7, 13]; % Hz, alpha band (5 frequency points)
 t_range = [-0.501, 0.501]; % s, -500 to 500 ms
 n_cols = 7;
 row_height = 0.29; % normalized figure height of a row

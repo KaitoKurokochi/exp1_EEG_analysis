@@ -13,14 +13,15 @@ addpath(src_dir);
 config;
 
 %% parameters
-channels   = {'all', '-EOG'}; % channels to keep
+channels   = {'all'};          % 64 channels (EOG, M1, M2 are dropped in prepro5)
 % FieldTrip defaults used: Hamming window, high-pass transition width 0.2 Hz,
 % band-stop transition width 2 Hz, DC padding of half the filter length at both ends
 filttype   = 'firws';         % windowed-sinc FIR, zero-phase (Widmann et al., 2015)
 hpfreq     = 0.1;             % high-pass cutoff (Hz); ERP literature, Cohen (2014) sec. 7.5
 lpfreq     = 95;              % low-pass cutoff (Hz); matched to Minami et al. (2023, 2024)
 lpfiltdf   = 10;              % low-pass transition width (Hz); passband 0-90, stopband 100- Hz (default 23.75)
-bsfreq     = [49 51];         % band-stop for line noise (Hz)
+bsfreq     = [49 51; 88 92];  % band-stop (Hz), one row per band: line noise (50 Hz) and
+                              % HMD refresh rate (Valve Index, 90 Hz; Weber et al., 2021)
 usefftfilt = 'yes';           % FFT-based convolution, same output (the high-pass kernel is ~16.5 s long)
 
 % filter check
@@ -128,7 +129,7 @@ for c = 1:length(check_blocks)
     plot(freq_ax{1}, 10*log10(psd_raw{1}),  'Color', col_raw,  'LineWidth', 1.5);
     plot(freq_ax{1}, 10*log10(psd_filt{1}), 'Color', col_filt, 'LineWidth', 1.5);
     xline([lpfreq - lpfiltdf/2, lpfreq + lpfiltdf/2], '--', 'Color', col_mark);
-    xline(50, ':', 'Color', col_mark);
+    xline(mean(bsfreq, 2), ':', 'Color', col_mark);
     xlim([0 128]);
     xlabel('Frequency (Hz)'); ylabel('Power (dB)');
     legend({'before', 'after'}, 'Location', 'northeast', 'Box', 'off');
@@ -149,6 +150,7 @@ for c = 1:length(check_blocks)
     plot(freq_ax{1}, 10*log10(psd_filt{1} ./ psd_raw{1}), 'Color', col_filt, 'LineWidth', 1.5);
     yline(0, '-', 'Color', col_raw);
     xline([lpfreq - lpfiltdf/2, lpfreq + lpfiltdf/2], '--', 'Color', col_mark);
+    xline(mean(bsfreq, 2), ':', 'Color', col_mark);
     xlim([0 128]);
     xlabel('Frequency (Hz)'); ylabel('Gain (dB)');
     set(gca, 'FontSize', font_size);

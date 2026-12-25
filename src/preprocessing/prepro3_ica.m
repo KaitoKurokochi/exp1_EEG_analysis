@@ -4,9 +4,9 @@
 % 1 Hz, without the first train_skip s of the block (amplifier transient); the unmixing matrix is
 % later applied to the 0.1 Hz data of the whole block (Winkler et al., 2015).
 % Blocks with an existing result file are skipped, so the script can be re-run after an interruption.
-% read : result/preprocessing/prepro2/{pname}-{b}.mat (data)
-% save : result/preprocessing/prepro3/{pname}-{b}_ica.mat (ica: unmixing, topo, topolabel, settings)
-%        result/preprocessing/prepro3/ica_summary.csv (one row per block)
+% read : result/preprocessing/prepro2/ica_256hz/{pname}-{b}.mat (data, 256 Hz; shared by every prepro_root)
+% save : result/{prepro_root}/prepro3/{pname}-{b}_ica.mat (ica: unmixing, topo, topolabel, settings)
+%        result/{prepro_root}/prepro3/ica_summary.csv (one row per block)
 
 clear;
 src_dir = fullfile(fileparts(mfilename('fullpath')), '..'); % src/
@@ -14,6 +14,8 @@ addpath(src_dir);
 config;
 
 %% parameters
+prepro_root   = 'preprocessing'; % 'preprocessing' (main, 63 ch) or 'preprocessing_64ch' (with EOG)
+ica_channels  = {'all', '-EOG'}; % channels of the ICA: {'all', '-EOG'} (63 ch) or {'all'} (64 ch)
 train_hpfreq  = 1;             % high-pass cutoff of the training copy (Hz); Winkler et al. (2015)
 train_filt    = 'firws';       % same filter type as prepro1
 train_skip    = 7;             % first part of each block left out of training (s); amplifier transient
@@ -24,72 +26,40 @@ ica_extended  = 1;             % extended Infomax: also separates sub-Gaussian s
 ica_lrate     = 0.001;         % initial learning rate; same value pop_runica passes to runica
 ica_rndreset  = 'no';          % 'no': fixed random state in runica (reproducibility)
 run_blocks    = 'all';         % 'all' or a list of blocks, e.g. {'exp1-1'}
+n_workers     = 10;            % parallel workers (blocks computed at the same time)
 
-data_dir = fullfile(prj_dir, 'result', 'preprocessing', 'prepro2');
-res_dir  = fullfile(prj_dir, 'result', 'preprocessing', 'prepro3');
+data_dir = fullfile(prj_dir, 'result', 'preprocessing', 'prepro2', 'ica_256hz');
+res_dir  = fullfile(prj_dir, 'result', prepro_root, 'prepro3');
 if ~exist(res_dir, 'dir')
     mkdir(res_dir);
 end
 
-%% ICA
+%% ICA (blocks in parallel)
+todo = {};
 for g = 1:length(groups)
     for j = 1:12
-        pname = [groups{g}, num2str(j)];
-        files = dir(fullfile(data_dir, [pname, '-*.mat']));
-
+        files = dir(fullfile(data_dir, [groups{g}, num2str(j), '-*.mat']));
         for f = 1:length(files)
             [~, bname] = fileparts(files(f).name);
-            res_path = fullfile(res_dir, [bname, '_ica.mat']);
             if ~(ischar(run_blocks) && strcmp(run_blocks, 'all')) && ~ismember(bname, run_blocks)
                 continue;
             end
-            if exist(res_path, 'file')
+            if exist(fullfile(res_dir, [bname, '_ica.mat']), 'file')
                 disp(['--- ', bname, ': already done ---']);
                 continue;
             end
-            disp(['--- ', bname, ' ---']);
-            load(fullfile(data_dir, files(f).name), 'data');
-
-            % training copy: 1 Hz high-pass
-            cfg_hp            = [];
-            cfg_hp.hpfilter   = 'yes';
-            cfg_hp.hpfilttype = train_filt;
-            cfg_hp.hpfreq     = train_hpfreq;
-            cfg_hp.usefftfilt = 'yes';
-            train = ft_preprocessing(cfg_hp, data);
-
-            % leave out the start of the block
-            cfg_sel         = [];
-            cfg_sel.latency = [train_skip, Inf];
-            train = ft_selectdata(cfg_sel, train);
-
-            % number of components = data rank
-            n_chan = numel(train.label);
-            n_rank = rank(train.trial{1});
-
-            opt_ica = {'extended', ica_extended, 'lrate', ica_lrate, 'rndreset', ica_rndreset, 'verbose', 'off'};
-            if n_rank < n_chan
-                opt_ica = [opt_ica, {'pca', n_rank}];
-            end
-            dat = train.trial{1} - mean(train.trial{1}, 2);
-            tic;
-            [weights, sphere] = runica(dat, opt_ica{:});
-            t_ica = toc;
-
-            ica           = [];
-            ica.unmixing  = weights * sphere;       % components = unmixing * channels
-            ica.topo      = pinv(ica.unmixing);     % scalp maps (channels x components)
-            ica.topolabel = train.label;
-            ica.settings  = struct('train_hpfreq', train_hpfreq, 'train_filt', train_filt, ...
-                                   'train_skip', train_skip, 'method', ica_method, ...
-                                   'extended', ica_extended, 'lrate', ica_lrate, 'rndreset', ica_rndreset);
-            ica.n_train   = numel(train.time{1});
-            ica.n_rank    = n_rank;
-            ica.time_sec  = t_ica;
-            save(res_path, 'ica', '-v7.3');
-            clear data train dat weights sphere ica;
+            todo{end+1} = bname; %#ok<SAGROW>
         end
     end
+end
+
+settings = struct('channels', {ica_channels}, 'train_hpfreq', train_hpfreq, 'train_filt', train_filt, 'train_skip', train_skip, ...
+                  'method', ica_method, 'extended', ica_extended, 'lrate', ica_lrate, 'rndreset', ica_rndreset);
+if ~isempty(todo) && isempty(gcp('nocreate'))
+    parpool('Processes', n_workers);
+end
+parfor k = 1:numel(todo)
+    run_ica(todo{k}, data_dir, res_dir, settings);
 end
 
 %% summary
@@ -106,3 +76,12 @@ for f = 1:length(res_files)
 end
 writetable(summary, fullfile(res_dir, 'ica_summary.csv'));
 disp(summary);
+
+%% local functions
+function run_ica(bname, data_dir, res_dir, settings)
+% ICA of one block (training copy: 1 Hz high-pass, start left out); saves {bname}_ica.mat
+disp(['--- ', bname, ' ---']);
+S = load(fullfile(data_dir, [bname, '.mat']), 'data');
+ica = my_runica(S.data, settings);
+save(fullfile(res_dir, [bname, '_ica.mat']), 'ica', '-v7.3');
+end
