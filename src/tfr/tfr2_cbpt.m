@@ -1,6 +1,6 @@
 % tfr2_cbpt: cluster-based permutation test of alpha power (dB) between groups (experienced vs novice) per trial type
 % Unit of observation: participant average power (12 vs 12); group labels are permuted.
-% The 5 frequency points of the alpha band are averaged; 0 to 500 ms.
+% The frequency points of the alpha band are averaged; 0 to 500 ms.
 % read : result/analysis/{prepro_root}/tfr1/{variant}/{group}_{condition}.mat (tfr1_participant_avg)
 %        src/utils/neighbours.mat (restricted to the channels of the data)
 % save : result/analysis/{prepro_root}/tfr2_cbpt/{variant}/{condition}.mat
@@ -16,8 +16,8 @@ config;
 
 %% parameters
 prepro_root     = 'preprocessing'; % 'preprocessing' (main, 63 ch) or 'preprocessing_64ch' (with EOG)
-variant         = 'f30_avg_db';    % tfr1 folder
-band_alpha      = [7, 13];         % Hz, alpha band (5 frequency points)
+variant         = 'minami_bl464';  % tfr1 folder: 'f30_avg_db' or 'minami_bl464'
+band_alpha      = [7, 13];         % Hz, alpha band (5 points in f30_avg_db, 7 in minami_bl464)
 n_randomization = 10000;
 
 data_dir = fullfile(prj_dir, 'result', 'analysis', prepro_root, 'tfr1', variant);
@@ -42,7 +42,7 @@ for ci = 1:length(conditions)
     cfg_stat = [];
     cfg_stat.parameter        = 'powspctrm';
     cfg_stat.frequency        = band_alpha;
-    cfg_stat.avgoverfreq      = 'yes'; % average of the 5 frequency points
+    cfg_stat.avgoverfreq      = 'yes'; % average of the alpha frequency points
     cfg_stat.latency          = [0.0 0.5];
     cfg_stat.method           = 'ft_statistics_montecarlo';
     cfg_stat.statistic        = 'ft_statfun_indepsamplesT';
@@ -64,6 +64,10 @@ for ci = 1:length(conditions)
 
     % number of clusters and the smallest cluster p-values (display only)
     for pol = {'pos', 'neg'}
+        if ~isfield(stat, [pol{1}, 'clusters']) || isempty(stat.([pol{1}, 'clusters'])) % no cluster in the observed data
+            fprintf('%s %s: no cluster\n', conditions{ci}, pol{1});
+            continue;
+        end
         clusters = stat.([pol{1}, 'clusters']);
         if isempty(clusters)
             fprintf('%s %s: no cluster\n', conditions{ci}, pol{1});
@@ -108,7 +112,7 @@ for ci = 1:length(conditions)
         for j = 1:length(loaded.freq)
             cfg_sel = [];
             cfg_sel.frequency   = band_alpha;
-            cfg_sel.avgoverfreq = 'yes'; % average of the 5 frequency points
+            cfg_sel.avgoverfreq = 'yes'; % average of the alpha frequency points
             cfg_sel.latency     = [0.0 0.5];
             freq_sel{j} = ft_selectdata(cfg_sel, loaded.freq{j});
         end
@@ -224,6 +228,9 @@ for ci = 1:length(conditions)
 
     for pol_i = 1:length(polarities)
         pol = polarities{pol_i};
+        if ~isfield(stat, [pol, 'clusters']) % no cluster in the observed data
+            continue;
+        end
         clusters = stat.([pol, 'clusters']);
         label_mat = stat.([pol, 'clusterslabelmat']);
 

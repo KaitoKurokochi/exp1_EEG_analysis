@@ -15,7 +15,7 @@ config;
 
 %% parameters
 prepro_root = 'preprocessing'; % main analysis (63 ch ICA)
-bl_set      = 'position';      % 'position' or 'length' (as in sa_baseline1_tfr)
+bl_set      = 'pre_s1';        % 'position', 'length' or 'pre_s1' (as in sa_baseline1_tfr)
 main_bl     = 'w100_0';        % baseline of the main analysis (cluster channels)
 band_alpha  = [7, 13];         % Hz, alpha band (5 frequency points)
 avg_win     = [0.0, 0.5];      % s

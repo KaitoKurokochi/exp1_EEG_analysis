@@ -1,6 +1,8 @@
-% tfr1_participant_avg: power (dB, 2-90 Hz) of each participant and trial type (correct trials only)
+% tfr1_participant_avg: power (dB) of each participant and trial type (correct trials only)
 % Morlet wavelet power averaged over the trials of the participant, then dB baseline normalization of the
 % average (average first, then dB: Cohen, 2014, Chapter 18). The alpha CBPT (tfr2_cbpt) uses these maps.
+% variant 'minami_bl464': 3-40 Hz, cycles 3 -> 12 linear (Minami et al., 2017); baseline -464 to -264 ms,
+%   the latest 200 ms whose alpha wavelets (lowest point 7.33 Hz, +-264 ms) use no data after 0 ms.
 % read : result/{prepro_root}/prepro7/{pname}.mat (data: kept trials, trialinfo table)
 % save : result/analysis/{prepro_root}/tfr1/{variant}/{group}_{condition}.mat
 %          freq (1 x n_participants cell, chan x freq x time, dB), n_trials, pnames, tfr_params
@@ -14,15 +16,25 @@ config;
 
 %% parameters
 prepro_root = 'preprocessing'; % 'preprocessing' (main, 63 ch) or 'preprocessing_64ch' (with EOG)
-variant     = 'f30_avg_db';    % folder name of this setting
+variant     = 'minami_bl464';  % folder name of this setting: 'f30_avg_db' or 'minami_bl464'
 n_participants = 12;
 
 tfr_params.prepro_root  = prepro_root;
-tfr_params.foi          = logspace(log10(2), log10(90), 30); % Hz, 30 log-spaced points
-tfr_params.width        = logspace(log10(3), log10(30), 30); % cycles, one per foi
-tfr_params.toi          = -1.0:0.05:1.5; % s, 50 ms steps (exact samples at 500 Hz)
-tfr_params.baseline     = [-0.1, 0.0];   % s
+tfr_params.toi          = -1.0:0.05:1.5; % s, 50 ms steps (exact samples at 500 Hz), saved time points
 tfr_params.baselinetype = 'db';          % dB of the trial-averaged power
+switch variant
+    case 'f30_avg_db'
+        tfr_params.foi      = logspace(log10(2), log10(90), 30); % Hz, 30 log-spaced points
+        tfr_params.width    = logspace(log10(3), log10(30), 30); % cycles, one per foi
+        tfr_params.baseline = [-0.1, 0.0]; % s
+    case 'minami_bl464'
+        tfr_params.foi      = logspace(log10(3), log10(40), 30); % Hz, 30 log-spaced points
+        tfr_params.width    = 3 + 9 * (tfr_params.foi - 3) / (40 - 3); % cycles, linear 3 -> 12
+        tfr_params.baseline = [-0.464, -0.264]; % s
+end
+% power is also computed at every sample (2 ms) of the baseline, so that the whole window is averaged
+toi_base = tfr_params.baseline(1):0.002:tfr_params.baseline(2);
+toi_calc = unique(round([tfr_params.toi, toi_base], 3));
 
 data_dir = fullfile(prj_dir, 'result', prepro_root, 'prepro7');
 res_dir  = fullfile(prj_dir, 'result', 'analysis', prepro_root, 'tfr1', variant);
@@ -48,17 +60,21 @@ for i = 1:length(groups)
             cfg_freq.keeptrials = 'no';
             cfg_freq.foi        = tfr_params.foi;
             cfg_freq.width      = tfr_params.width;
-            cfg_freq.toi        = tfr_params.toi;
+            cfg_freq.toi        = toi_calc;
             freq_avg = ft_freqanalysis(cfg_freq, data);
 
             cfg_base              = [];
-            cfg_base.baseline     = tfr_params.baseline;
+            cfg_base.baseline     = tfr_params.baseline + [-1e-6, 1e-6]; % keep both end samples (rounding)
             cfg_base.baselinetype = tfr_params.baselinetype;
-            freq_all{ci, j} = ft_freqbaseline(cfg_base, freq_avg);
+            freq_db = ft_freqbaseline(cfg_base, freq_avg);
+            keep_t = ismembertol(freq_db.time, tfr_params.toi, 1e-6); % keep the 50 ms steps only
+            freq_db.time       = freq_db.time(keep_t);
+            freq_db.powspctrm  = freq_db.powspctrm(:, :, keep_t);
+            freq_all{ci, j} = freq_db;
             n_all(ci, j)    = numel(cfg_freq.trials);
             fprintf('%s %s: %d trials\n', pnames{j}, conditions{ci}, n_all(ci, j));
         end
-        clear data freq_avg;
+        clear data freq_avg freq_db;
     end
     for ci = 1:length(conditions)
         freq     = freq_all(ci, :);
@@ -71,16 +87,11 @@ end
 % one figure per participant x condition: alpha (7-13 Hz) power change (dB), all time points from -500 to 500 ms (3 rows x 7 columns)
 check_dir = fullfile(res_dir, 'tfr_check');
 
-% figure style (defined here and used below)
-font_size = 18; % pt
-fig_size = [34, 13]; % cm
+% figure settings (layout and fonts: utils/plot_topo_timecourse)
 fig_resolution = 150; % dpi
 cond_names = {'Go', 'No-Go'}; % same order as conditions
-band_alpha = [7, 13]; % Hz, alpha band (5 frequency points)
+band_alpha = [7, 13]; % Hz, alpha band (5 points in f30_avg_db, 7 in minami_bl464)
 t_range = [-0.501, 0.501]; % s, -500 to 500 ms
-n_cols = 7;
-row_height = 0.29; % normalized figure height of a row
-map_size = [0.127, 0.23]; % normalized width and height of a topography axes
 
 for i = 1:length(groups)
     for ci = 1:length(conditions)
@@ -95,7 +106,6 @@ for i = 1:length(groups)
             tfr = ft_selectdata(cfg_sel, loaded.freq{j});
 
             n_t = numel(tfr.time);
-            n_rows = ceil(n_t / n_cols);
             z_max = max(abs(tfr.powspctrm(:)));
 
             out_dir = fullfile(check_dir, loaded.pnames{j});
@@ -103,39 +113,8 @@ for i = 1:length(groups)
                 mkdir(out_dir);
             end
 
-            fig = figure('Visible', 'off', 'Units', 'centimeters', 'Position', [2, 2, fig_size]);
-
-            for ti = 1:n_t
-                row = ceil(ti / n_cols);
-                col = ti - (row - 1) * n_cols;
-                pos = [0.01 + (col - 1) * map_size(1), 0.02 + (n_rows - row) * row_height, map_size];
-                ax = axes(fig, 'Position', pos);
-
-                cfg_topo = [];
-                cfg_topo.parameter = 'powspctrm';
-                cfg_topo.layout = 'standard_waveguard64_1005_rotated.elc';
-                cfg_topo.xlim = [tfr.time(ti), tfr.time(ti)];
-                cfg_topo.zlim = [-z_max, z_max];
-                cfg_topo.colormap = 'jet';
-                cfg_topo.style = 'straight';
-                cfg_topo.marker = 'off';
-                cfg_topo.comment = 'no';
-                cfg_topo.colorbar = 'no';
-                cfg_topo.figure = 'gca';
-                ft_topoplotTFR(cfg_topo, tfr);
-                title(ax, sprintf('%d ms', round(tfr.time(ti) * 1000)), 'FontSize', font_size, 'FontWeight', 'normal');
-            end
-
-            % common color bar
-            ax_cb = axes(fig, 'Position', [0.93, 0.20, 0.01, 0.50], 'Visible', 'off');
-            colormap(ax_cb, jet(256));
-            clim(ax_cb, [-z_max, z_max]);
-            cb = colorbar(ax_cb, 'Position', [0.93, 0.20, 0.015, 0.50]);
-            cb.Label.String = 'Power change (dB)';
-            cb.FontSize = font_size;
-
-            sgtitle(fig, sprintf('%s, %s (n = %d trials), alpha 7-13 Hz', loaded.pnames{j}, cond_names{ci}, loaded.n_trials(j)), 'FontSize', font_size);
-
+            fig = plot_topo_timecourse(tfr, z_max, sprintf('%s, %s (n = %d trials), alpha 7-13 Hz', ...
+                loaded.pnames{j}, cond_names{ci}, loaded.n_trials(j)));
             exportgraphics(fig, fullfile(out_dir, [conditions{ci}, '.png']), 'Resolution', fig_resolution);
             close(fig);
             fprintf('%s %s: saved (%d time points, z = +-%.2f dB)\n', loaded.pnames{j}, conditions{ci}, n_t, z_max);

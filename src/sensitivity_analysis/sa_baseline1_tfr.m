@@ -19,17 +19,26 @@ foi_all   = logspace(log10(2), log10(90), 30); % Hz, 30-point design of tfr1
 width_all = logspace(log10(3), log10(30), 30); % cycles
 alpha_idx = find(foi_all >= 7 & foi_all <= 13); % 5 points in the alpha band
 
-bl_set      = 'position'; % 'position': fixed length, shifted; 'length': fixed end, different lengths
+bl_set      = 'pre_s1';   % 'position': fixed length, shifted; 'length': fixed end, different lengths;
+                          % 'pre_s1': windows before S1 (-0.977 s), shifted and different lengths
 pos_length  = 0.2;        % s, window length of the position set
 pos_ends    = [0, -0.1, -0.15, -0.2, -0.3, -0.4, -0.5, -0.6, -0.7, -1.3]; % s; -1.3: before S1 (-0.977 s)
 len_end     = 0.0;        % s, window end of the length set (set after the position results)
 len_lengths = [0.1, 0.2, 0.3]; % s
+% pre_s1: ends at least 2 sigma_t (284 ms at 7.43 Hz) before S1; starts after -2.07 s, where the
+% 3 sigma_t (427 ms) wavelet still fits in the epoch (-2.5 s)
+pre_ends        = [-1.3, -1.4, -1.5, -1.6, -1.7, -1.8]; % s, 0.2 s windows
+pre_len_end     = -1.3;                                  % s
+pre_len_lengths = [0.2, 0.4, 0.6, 0.7];                  % s
 
 switch bl_set
     case 'position'
         wins = [pos_ends(:) - pos_length, pos_ends(:)];
     case 'length'
         wins = [len_end - len_lengths(:), len_end * ones(numel(len_lengths), 1)];
+    case 'pre_s1'
+        wins = [pre_ends(:) - pos_length, pre_ends(:); ...
+                pre_len_end - pre_len_lengths(:), pre_len_end * ones(numel(pre_len_lengths), 1)];
 end
 wins = [[-0.1, 0.0]; wins]; % main analysis (-100 to 0 ms) as the reference
 wins = unique(round(wins, 3), 'rows', 'stable');
@@ -42,7 +51,7 @@ end
 tfr_params.prepro_root = prepro_root;
 tfr_params.foi         = foi_all(alpha_idx);
 tfr_params.width       = width_all(alpha_idx);
-tfr_params.toi         = -1.6:0.05:1.5; % s, 50 ms steps (exact samples at 500 Hz)
+tfr_params.toi         = -2.05:0.05:1.5; % s, 50 ms steps (exact samples at 500 Hz)
 tfr_params.baselinetype = 'db';         % dB of the trial-averaged power
 
 data_dir = fullfile(prj_dir, 'result', prepro_root, 'prepro7');
