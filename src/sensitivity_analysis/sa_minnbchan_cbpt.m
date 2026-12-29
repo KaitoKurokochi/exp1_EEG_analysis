@@ -1,8 +1,7 @@
 % sa_minnbchan_cbpt: ERP and alpha CBPT with different minnbchan values (sensitivity analysis #9)
 % Same tests as erp2_cbpt and tfr2_cbpt except cfg.minnbchan (participants as observations, 12 vs 12).
-% read : result/analysis/{prepro_root}/erp1/base100/{group}_{condition}.mat (erp1_participant_avg)
-%        result/sensitivity_analysis/{prepro_root}/baseline/position/w100_0/{group}_{condition}.mat
-%          (sa_baseline1_tfr; same wavelets and baseline as the main TFR)
+% read : result/analysis/{prepro_root}/erp1/base200/{group}_{condition}.mat (erp1_participant_avg)
+%        result/analysis/{prepro_root}/tfr1/minami_bl464/{group}_{condition}.mat (tfr1_participant_avg)
 %        src/utils/neighbours.mat (restricted to the channels of the data)
 % save : result/sensitivity_analysis/{prepro_root}/minnbchan/{erp|tfr}_n{minnbchan}/stat_{condition}.mat
 %        result/sensitivity_analysis/{prepro_root}/minnbchan/minnbchan_cbpt_clusters.csv (all clusters)
@@ -15,13 +14,13 @@ config;
 %% parameters
 prepro_root     = 'preprocessing'; % main analysis (63 ch ICA)
 minnbchan_list  = [0, 3];          % 0: FieldTrip default; 3: main analysis
-band_alpha      = [7, 13];         % Hz, alpha band (5 frequency points)
+band_alpha      = [7, 13];         % Hz, alpha band (7 frequency points)
 test_win        = [0.0, 0.5];      % s
 n_randomization = 10000;
-alpha_cluster   = 0.025;           % significance threshold of the cluster p-value (two-sided)
+alpha_cluster   = 0.05;            % significance threshold of the two-sided cluster p-value (correcttail = 'prob')
 
-erp_dir  = fullfile(prj_dir, 'result', 'analysis', prepro_root, 'erp1', 'base100');
-tfr_dir  = fullfile(prj_dir, 'result', 'sensitivity_analysis', prepro_root, 'baseline', 'position', 'w100_0');
+erp_dir  = fullfile(prj_dir, 'result', 'analysis', prepro_root, 'erp1', 'base200');
+tfr_dir  = fullfile(prj_dir, 'result', 'analysis', prepro_root, 'tfr1', 'minami_bl464');
 res_root = fullfile(prj_dir, 'result', 'sensitivity_analysis', prepro_root, 'minnbchan');
 load(fullfile(src_dir, 'utils', 'neighbours.mat'), 'neighbours');
 measures = {'erp', 'tfr'};
@@ -61,7 +60,8 @@ for mi = 1:numel(measures)
             cfg_stat.clusterthreshold = 'nonparametric_common';
             cfg_stat.minnbchan        = minnbchan_list(k);
             cfg_stat.tail             = 0;
-            cfg_stat.alpha            = 0.025;
+            cfg_stat.alpha            = 0.05;
+            cfg_stat.correcttail      = 'prob'; % two-sided p-values, as erp2_cbpt and tfr2_cbpt
             cfg_stat.numrandomization = n_randomization;
             cfg_stat.neighbours       = nb;
             cfg_stat.computeprob      = 'yes';

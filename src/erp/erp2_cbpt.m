@@ -15,7 +15,7 @@ config;
 
 %% parameters
 prepro_root     = 'preprocessing'; % 'preprocessing' (main, 63 ch) or 'preprocessing_64ch' (with EOG)
-variant         = 'base100';       % erp1 folder (baseline)
+variant         = 'base200';       % erp1 folder (baseline)
 n_randomization = 10000;
 
 data_dir = fullfile(prj_dir, 'result', 'analysis', prepro_root, 'erp1', variant);
@@ -48,7 +48,8 @@ for ci = 1:length(conditions)
     cfg_stat.clusterthreshold = 'nonparametric_common';
     cfg_stat.minnbchan        = 3;
     cfg_stat.tail             = 0; % two-sided test
-    cfg_stat.alpha            = 0.025; % for two-sided test
+    cfg_stat.alpha            = 0.05;
+    cfg_stat.correcttail      = 'prob'; % two-sided p-values (doubled), compared with alpha = 0.05
     cfg_stat.numrandomization = n_randomization;
     cfg_stat.neighbours       = nb;
     cfg_stat.computeprob      = 'yes';
@@ -72,7 +73,7 @@ for ci = 1:length(conditions)
 end
 
 %% clusters: table and waveform figures
-alpha_cluster = 0.025; % significance threshold of the cluster p-value (two-sided)
+alpha_cluster = 0.05; % significance threshold of the two-sided cluster p-value (correcttail = 'prob')
 fig_dir = fullfile(res_dir, 'cluster_fig');
 if ~exist(fig_dir, 'dir')
     mkdir(fig_dir);

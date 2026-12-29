@@ -53,7 +53,8 @@ for ci = 1:length(conditions)
     cfg_stat.clusterthreshold = 'nonparametric_common';
     cfg_stat.minnbchan        = 3;
     cfg_stat.tail             = 0; % two-sided test
-    cfg_stat.alpha            = 0.025; % for two-sided test
+    cfg_stat.alpha            = 0.05;
+    cfg_stat.correcttail      = 'prob'; % two-sided p-values (doubled), compared with alpha = 0.05
     cfg_stat.numrandomization = n_randomization;
     cfg_stat.neighbours       = nb;
     cfg_stat.computeprob      = 'yes';
@@ -218,7 +219,7 @@ for ci = 1:length(conditions)
 end
 
 %% clusters: table
-alpha_cluster = 0.025; % significance threshold of the cluster p-value (two-sided)
+alpha_cluster = 0.05; % significance threshold of the two-sided cluster p-value (correcttail = 'prob')
 polarities = {'pos', 'neg'};
 
 cluster_rows = {};

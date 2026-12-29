@@ -1,13 +1,14 @@
 % prepro7_reject_trials: mark and remove bad trials, one file per participant
-% Trials are judged only inside judge_win (relative to release). The main criterion is the EEGLAB
-% joint-probability rejection (pop_jointprob logic, Delorme et al., 2007), as in Muraskin et al. (2015):
+% As in Muraskin et al. (2015), each trial is baseline-corrected (mean of base_win subtracted, whole epoch)
+% before the rejection, and the corrected data are saved: this is the only time-domain baseline (the ERP
+% uses it as is). The rejection is judged only inside judge_win (the data range that affects the analyses).
+% The main criterion is the EEGLAB joint-probability rejection (pop_jointprob logic, Delorme et al., 2007):
 % a trial is rejected if its probability exceeds jp_thresh SD for any single channel (local) or for all
 % channels together (global). The probability is computed over all trials of the participant.
-% An absolute peak-to-peak limit can be added (amp_thresh; Inf = off). Metrics are computed on a copy
-% demeaned within judge_win; the saved data are not changed. Behavioural exclusions are not applied here
-% (responses are added after this step).
+% An absolute peak-to-peak limit can be added (amp_thresh; Inf = off). Behavioural exclusions are not
+% applied here (responses are added after this step).
 % read : result/{prepro_root}/prepro6/{pname}.mat (data)
-% save : result/{prepro_root}/prepro7/{pname}.mat (data: kept trials)
+% save : result/{prepro_root}/prepro7/{pname}.mat (data: kept trials, baseline-corrected)
 %        result/{prepro_root}/prepro7/{pname}_reject.mat (reject: all trials with metrics and flags)
 %        result/{prepro_root}/prepro7/reject_summary.csv (one row per participant)
 
@@ -18,7 +19,12 @@ config;
 
 %% parameters
 prepro_root  = 'preprocessing';                % 'preprocessing' (main, 63 ch) or 'preprocessing_64ch' (with EOG)
-judge_win  = [-0.2, 0.6];   % judgement window relative to release (s)
+judge_win  = [-0.75, 0.8];  % judgement window relative to release (s), or 'all' (whole epoch)
+                            % data range used by the alpha analysis: baseline (-0.464 to -0.264 s) and
+                            % analysis window (0 to 0.5 s) widened by the wavelet half-width at 7.33 Hz
+                            % (3 sigma_t = 0.264 s) -> -0.728 to 0.764 s, rounded outward. With the whole
+                            % epoch, 68% of the rejected trials peaked outside this range (2026-12-29)
+base_win   = [-0.2, 0];     % baseline of each trial (s), subtracted before the judgement; Muraskin et al. (2015)
 jp_thresh  = 5;             % joint-probability threshold, local and global (SD); Muraskin et al. (2015)
 jp_norm    = 1;             % jointprob normalisation (1 = z-score of the log-probability, as pop_jointprob)
 amp_thresh = Inf;           % absolute peak-to-peak limit at any channel (uV); Inf = off
@@ -44,11 +50,15 @@ for g = 1:length(groups)
         disp(['--- ', pname, ' ---']);
         load(in_path, 'data');
 
+        cfg_base                = [];
+        cfg_base.demean         = 'yes';
+        cfg_base.baselinewindow = base_win;
+        data = ft_preprocessing(cfg_base, data);
+
         cfg_sel         = [];
         cfg_sel.latency = judge_win;
         judge = ft_selectdata(cfg_sel, data);
         dat = cat(3, judge.trial{:});      % channels x time x trials
-        dat = dat - mean(dat, 2);          % demean within the window
         clear judge;
 
         % joint probability (same steps as pop_jointprob for channels)
@@ -71,8 +81,8 @@ for g = 1:length(groups)
         reject.rej_local   = any(rej_loc == 1, 1)';
         reject.rej_amp     = p2p(:) > amp_thresh;
         reject.rejected    = reject.rej_global | reject.rej_local | reject.rej_amp;
-        settings = struct('judge_win', judge_win, 'jp_thresh', jp_thresh, 'jp_norm', jp_norm, ...
-                          'amp_thresh', amp_thresh);
+        settings = struct('judge_win', {judge_win}, 'base_win', base_win, 'jp_thresh', jp_thresh, ...
+                          'jp_norm', jp_norm, 'amp_thresh', amp_thresh);
         save(fullfile(res_dir, [pname, '_reject.mat']), 'reject', 'settings');
 
         keep = find(~reject.rejected);

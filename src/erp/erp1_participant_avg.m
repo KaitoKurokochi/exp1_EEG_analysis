@@ -1,6 +1,6 @@
 % erp1_participant_avg: average ERP of each participant and trial type (correct trials only)
 % The ERP cluster-based permutation test (erp2_cbpt) uses these averages (one waveform per participant
-% and trial type). Each trial is baseline-corrected (mean of baseline_win subtracted) before averaging.
+% and trial type). No baseline correction here: the trials were baseline-corrected in prepro7 (base_win).
 % read : result/{prepro_root}/prepro7/{pname}.mat (data: kept trials, trialinfo table)
 % save : result/analysis/{prepro_root}/erp1/{variant}/{group}_{condition}.mat
 %          erp (1 x n_participants cell, ft_timelockanalysis output), n_trials, pnames, erp_params
@@ -17,8 +17,7 @@ config;
 
 %% parameters
 prepro_root  = 'preprocessing'; % 'preprocessing' (main, 63 ch) or 'preprocessing_64ch' (with EOG)
-baseline_win = [-0.1, 0];       % baseline of each trial (s)
-variant      = 'base100';       % folder name of this baseline
+variant      = 'base200';       % folder name of this baseline (prepro7 base_win)
 n_participants = 12;
 
 data_dir = fullfile(prj_dir, 'result', prepro_root, 'prepro7');
@@ -26,6 +25,8 @@ res_dir  = fullfile(prj_dir, 'result', 'analysis', prepro_root, 'erp1', variant)
 if ~exist(res_dir, 'dir')
     mkdir(res_dir);
 end
+loaded = load(fullfile(data_dir, [groups{1}, '1_reject.mat']), 'settings');
+baseline_win = loaded.settings.base_win; % s, applied in prepro7; shown in gray in the check figures
 erp_params = struct('prepro_root', prepro_root, 'baseline_win', baseline_win);
 
 %% average ERP of each participant and trial type
@@ -38,11 +39,6 @@ for i = 1:length(groups)
         pnames{j} = [groups{i}, num2str(j)];
         load(fullfile(data_dir, [pnames{j}, '.mat']), 'data');
         ti = data.trialinfo;
-
-        cfg_base                = [];
-        cfg_base.demean         = 'yes';
-        cfg_base.baselinewindow = baseline_win;
-        data = ft_preprocessing(cfg_base, data);
 
         for ci = 1:length(conditions)
             cfg_sel        = [];
